@@ -266,7 +266,7 @@ public sealed class WindowsRepairNative
         var sb = new StringBuilder();
         void R(string status, string title, string detail) => sb.AppendLine(Report(status, title, detail));
 
-        var backupDir = $@"C:\ProgramData\RemoteWinDoctor\RegBackup-{DateTime.Now:yyyyMMdd-HHmmss}";
+        var backupDir = $@"C:\ProgramData\RemoteWinDoctor\RegBackup-{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}";
         int bkn = 0;
         void Backup(string path)
         {

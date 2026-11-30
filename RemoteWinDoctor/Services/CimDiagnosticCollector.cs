@@ -14,6 +14,7 @@ public static class CimDiagnosticCollector
     private const string Storage = @"root\Microsoft\Windows\Storage";
     private const uint HKLM = 0x80000002;
     private const double GB = 1024.0 * 1024 * 1024;
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
 
     public static Task<Dictionary<string, object?>> CollectAsync(string? ip, string? user, string? pass)
         => Task.Run(() => Collect(ip, user, pass));
@@ -176,7 +177,10 @@ public static class CimDiagnosticCollector
             Add("devices", $"{problemDevices.Count} device(s) with driver errors in Device Manager",
                 string.Join("; ", problemDevices.Take(5).Select(d => $"{d.Name} (error {d.ConfigManagerErrorCode})")));
         }
+        LastEventError = null;
         var events = RecentErrors(s, isLocal);
+        if (LastEventError != null)
+            Add("events-unavailable", "Could not read the System event log", LastEventError);
         if (events.Count > 0)
         {
             score -= Math.Min(15, events.Count * 3);
@@ -197,7 +201,7 @@ public static class CimDiagnosticCollector
                 OSCaption = Str(os, "Caption"),
                 OSBuild = Str(os, "BuildNumber"),
                 UptimeHours = lastBoot is null ? 0 : Math.Round((DateTime.Now - lastBoot.Value).TotalHours, 1),
-                LastBoot = lastBoot?.ToString("yyyy-MM-dd HH:mm")
+                LastBoot = lastBoot?.ToString("yyyy-MM-dd HH:mm", Inv)
             },
             ["Processor"] = cpu == null ? null : new
             {
@@ -241,6 +245,8 @@ public static class CimDiagnosticCollector
 
     // ---------- recent critical/error System events (last 24 h) ----------
 
+    [ThreadStatic] private static string? LastEventError;
+
     private sealed record EventRow(string Time, string ProviderName, int Id, string Message);
 
     // DCOM 10010/10016 are documented by Microsoft as harmless and flood most logs, so they don't count.
@@ -252,7 +258,11 @@ public static class CimDiagnosticCollector
     private static List<EventRow> RecentErrors(CimSession s, bool isLocal)
     {
         try { return isLocal ? RecentErrorsLocal() : RecentErrorsCim(s); }
-        catch { return new List<EventRow>(); } // event log unreadable (rights, service stopped): treat as none
+        catch (Exception ex) // event log unreadable (rights, service stopped, rejected query): report it instead of pretending there are none
+        {
+            LastEventError = ex.Message;
+            return new List<EventRow>();
+        }
     }
 
     // Local: EventLogReader (the native Windows Event Log API), newest first.
@@ -273,7 +283,7 @@ public static class CimDiagnosticCollector
                 if (IsNoise(ev.ProviderName ?? "", ev.Id)) continue;
                 string msg;
                 try { msg = ev.FormatDescription() ?? ""; } catch { msg = ""; }
-                rows.Add(new EventRow(ev.TimeCreated?.ToString("HH:mm:ss") ?? "", ev.ProviderName ?? "", ev.Id, msg));
+                rows.Add(new EventRow(ev.TimeCreated?.ToString("HH:mm:ss", Inv) ?? "", ev.ProviderName ?? "", ev.Id, msg));
             }
         }
         return rows.Take(5).ToList();
@@ -282,13 +292,17 @@ public static class CimDiagnosticCollector
     // Remote: Win32_NTLogEvent over the same CIM session (no extra firewall rules or RPC).
     private static List<EventRow> RecentErrorsCim(CimSession s)
     {
-        var since = DateTime.UtcNow.AddHours(-24).ToString("yyyyMMddHHmmss") + ".000000+000";
-        var rows = Q(s, Cimv2,
+        // Invariant on purpose: a Persian-calendar culture would produce a year like 1405 that WMI rejects
+        var since = DateTime.UtcNow.AddHours(-24).ToString("yyyyMMddHHmmss", Inv) + ".000000+000";
+        // Not through Q(): a rejected query must surface as an error, not as "no events"
+        var rows = s.QueryInstances(Cimv2, "WQL",
                 $"SELECT TimeGenerated, SourceName, EventCode, Message FROM Win32_NTLogEvent WHERE Logfile = 'System' AND EventType = 1 AND TimeGenerated > '{since}'")
+            .ToList()
             .Select(e => (Time: e.CimInstanceProperties["TimeGenerated"].Value as DateTime?, Src: Str(e, "SourceName"), Id: (int)Num(e, "EventCode"), Msg: Str(e, "Message")))
             .OrderByDescending(e => e.Time).Take(50)
             .Where(e => !IsNoise(e.Src, e.Id)).Take(5)
-            .Select(e => new EventRow(e.Time?.ToLocalTime().ToString("HH:mm:ss") ?? "", e.Src, e.Id, e.Msg))
+            // UTC with a Z suffix: converting to this PC's time zone would mislabel the target's events
+            .Select(e => new EventRow(e.Time == null ? "" : e.Time.Value.ToUniversalTime().ToString("HH:mm:ss", Inv) + "Z", e.Src, e.Id, e.Msg))
             .ToList();
         return rows;
     }

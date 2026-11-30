@@ -80,7 +80,7 @@ public partial class MainWindow : Window
             SidebarColumn.Width = new GridLength(compact ? 68 : 264);
             foreach (var nav in SidebarNavPanel.Children.OfType<RadioButton>())
             {
-                if (!_navLabels.ContainsKey(nav)) _navLabels[nav] = nav.Content;
+                if (!_navLabels.ContainsKey(nav)) _navLabels[nav] = nav.Content ?? "";
                 nav.Content = compact ? null : _navLabels[nav];
                 nav.ToolTip = compact ? _navLabels[nav] : null;
             }

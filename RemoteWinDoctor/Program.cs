@@ -2,6 +2,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using RemoteWinDoctor.Services;
 
+// On fa-IR Windows .NET would format dates with the Persian calendar (e.g. WQL date filters become
+// "14050908..." and WMI rejects them). Technical values are always formatted invariantly.
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Register Services

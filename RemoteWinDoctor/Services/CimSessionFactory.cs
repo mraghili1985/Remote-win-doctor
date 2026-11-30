@@ -31,7 +31,7 @@ public static class CimSessionFactory
         var options = new WSManSessionOptions();
         options.AddDestinationCredentials(
             new CimCredential(PasswordAuthenticationMechanism.Negotiate, domain, user, secure));
-        options.Timeout = TimeSpan.FromSeconds(30);
+        options.Timeout = TimeSpan.FromSeconds(90); // slow queries such as the event log can take well over 30 s on older PCs
         return CimSession.Create(ip!.Trim(), options);
     }
 }

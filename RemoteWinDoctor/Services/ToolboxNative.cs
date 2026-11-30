@@ -49,7 +49,7 @@ public static class ToolboxNative
         {
             var wear = Math.Round((design - full) / design * 100, 1);
             sb.AppendLine($"Designed Capacity: {design} mWh | Current Full Charge: {full} mWh");
-            sb.AppendLine($"Battery Health: {100 - wear}% (Wear: {wear}%)");
+            sb.AppendLine($"Battery Health: {Math.Round(100 - wear, 1)}% (Wear: {wear}%)");
             if (wear > 30) sb.AppendLine("[WARNING] Battery has significant wear - consider replacement.");
         }
         else sb.AppendLine("Detailed wear data not available on this device (vendor-specific WMI class missing).");
@@ -77,12 +77,13 @@ public static class ToolboxNative
 
     private static IEnumerable<string> Events(NativeTarget t, string log, int count)
     {
-        static string Line(DateTime? when, string provider, string msg)
+        static string Line(string? when, string provider, string msg)
         {
             msg = msg.Split('\n')[0].TrimEnd('\r');
             if (msg.Length > 120) msg = msg[..120] + "...";
             return $"[{when}] {provider}: {msg}";
         }
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
         var rows = new List<string>();
         try
         {
@@ -91,16 +92,28 @@ public static class ToolboxNative
                 var q = new System.Diagnostics.Eventing.Reader.EventLogQuery(log, System.Diagnostics.Eventing.Reader.PathType.LogName, "*[System[(Level=1 or Level=2)]]") { ReverseDirection = true };
                 using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(q);
                 for (var ev = reader.ReadEvent(); ev != null && rows.Count < count; ev = reader.ReadEvent())
-                    using (ev) { string m; try { m = ev.FormatDescription() ?? ""; } catch { m = ""; } rows.Add(Line(ev.TimeCreated, ev.ProviderName ?? "", m)); }
+                    using (ev)
+                    {
+                        string m; try { m = ev.FormatDescription() ?? ""; } catch { m = ""; }
+                        rows.Add(Line(ev.TimeCreated?.ToString("yyyy-MM-dd HH:mm:ss", inv), ev.ProviderName ?? "", m));
+                    }
             }
             else
             {
-                foreach (var e in t.Query($"SELECT TimeGenerated, SourceName, Message FROM Win32_NTLogEvent WHERE Logfile = '{log}' AND EventType = 1")
+                // A time window keeps the server-side scan short (an unbounded query took ~55 s on a real PC);
+                // the date text is invariant so a Persian-calendar culture can't produce a year WMI rejects.
+                var since = DateTime.UtcNow.AddDays(-14).ToString("yyyyMMddHHmmss", inv) + ".000000+000";
+                foreach (var e in t.Session.QueryInstances(NativeTarget.Cimv2, "WQL",
+                                 $"SELECT TimeGenerated, SourceName, Message FROM Win32_NTLogEvent WHERE Logfile = '{log}' AND EventType = 1 AND TimeGenerated > '{since}'")
                              .OrderByDescending(e => e.CimInstanceProperties["TimeGenerated"].Value as DateTime?).Take(count))
-                    rows.Add(Line((e.CimInstanceProperties["TimeGenerated"].Value as DateTime?)?.ToLocalTime(), NativeTarget.Str(e, "SourceName"), NativeTarget.Str(e, "Message")));
+                {
+                    // Show UTC: converting to this PC's time zone would mislabel the target's events
+                    var when = (e.CimInstanceProperties["TimeGenerated"].Value as DateTime?)?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss", inv) + "Z";
+                    rows.Add(Line(when, NativeTarget.Str(e, "SourceName"), NativeTarget.Str(e, "Message")));
+                }
             }
         }
-        catch { }
+        catch (Exception ex) { rows.Add($"(could not read the {log} log: {ex.Message})"); }
         return rows;
     }
 
@@ -108,33 +121,41 @@ public static class ToolboxNative
     {
         var sb = new StringBuilder("Top 20 largest files on C:\\ (excluding Windows/Program Files system folders)...\n");
         var root = t.FilePath(@"C:\");
-        var skip = new[] { "Windows", "Program Files", "Program Files (x86)" };
+        // Over SMB every directory listing is a round trip, so remote scans skip the huge, low-value trees
+        // (ProgramData, per-user AppData) and stop at a time limit; a local scan has no such limit.
+        var skipTop = new List<string> { "Windows", "Program Files", "Program Files (x86)", "$Recycle.Bin", "System Volume Information" };
+        if (!t.IsLocal) skipTop.Add("ProgramData");
+        var deadline = DateTime.UtcNow + (t.IsLocal ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(90));
+        bool timedOut = false;
+
         var top = new List<(long Len, string Path)>();
-        var stack = new Stack<string>();
-        stack.Push(root);
+        var rootLen = root.TrimEnd('\\').Length;
+        var stack = new Stack<DirectoryInfo>();
+        stack.Push(new DirectoryInfo(root));
         while (stack.Count > 0)
         {
+            if (DateTime.UtcNow > deadline) { timedOut = true; break; }
             var dir = stack.Pop();
             try
             {
-                foreach (var d in Directory.EnumerateDirectories(dir))
+                foreach (var d in dir.EnumerateDirectories())
                 {
-                    var name = Path.GetFileName(d);
-                    if (dir.TrimEnd('\\').Length <= root.TrimEnd('\\').Length + 0 && skip.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-                    try { if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue; } catch { continue; }
+                    if (d.Parent!.FullName.TrimEnd('\\').Length == rootLen && skipTop.Contains(d.Name, StringComparer.OrdinalIgnoreCase)) continue;
+                    if (!t.IsLocal && d.Name.Equals("AppData", StringComparison.OrdinalIgnoreCase)) continue;
+                    if ((d.Attributes & FileAttributes.ReparsePoint) != 0) continue; // junctions and symlinks
                     stack.Push(d);
                 }
-                foreach (var f in Directory.EnumerateFiles(dir))
+                // FileInfo objects from EnumerateFiles already carry the size from the directory listing:
+                // no extra per-file request (the earlier new FileInfo(path).Length cost one SMB call per file)
+                foreach (var f in dir.EnumerateFiles())
                 {
-                    try
+                    long len;
+                    try { len = f.Length; } catch { continue; }
+                    if (top.Count < 20 || len > top[^1].Len)
                     {
-                        var len = new FileInfo(f).Length;
-                        if (top.Count < 20 || len > top[^1].Len)
-                        {
-                            top.Add((len, f)); top = top.OrderByDescending(x => x.Len).Take(20).ToList();
-                        }
+                        top.Add((len, f.FullName));
+                        top = top.OrderByDescending(x => x.Len).Take(20).ToList();
                     }
-                    catch { }
                 }
             }
             catch { }
@@ -142,13 +163,15 @@ public static class ToolboxNative
         var prefix = root.TrimEnd('\\');
         foreach (var (len, p) in top)
             sb.AppendLine($"{len / 1048576.0,8:N0} MB  {(t.IsLocal ? p : "C:" + p[prefix.Length..])}");
+        if (timedOut) sb.AppendLine("(Time limit reached: the list above covers only the part of the disk scanned so far.)");
+        else if (!t.IsLocal) sb.AppendLine("(Remote scan skips ProgramData and per-user AppData folders.)");
         return sb.ToString();
     }
 
     public static string? ExportDrivers(NativeTarget t)
     {
         if (!t.IsLocal) return null;
-        var dest = $@"C:\DriverBackup\Backup_{DateTime.Now:yyyyMMdd_HHmmss}";
+        var dest = $@"C:\DriverBackup\Backup_{DateTime.Now.ToString("yyyyMMdd_HHmmss", System.Globalization.CultureInfo.InvariantCulture)}";
         Directory.CreateDirectory(dest);
         // pnputil exports every third-party driver package: the same set Export-WindowsDriver -Online produces
         using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("pnputil.exe", $"/export-driver * \"{dest}\"")

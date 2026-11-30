@@ -80,7 +80,7 @@ $tempMB = (Get-SizeMB 'C:\Windows\Temp') + (Get-SizeMB $env:TEMP)
         return new SystemSnapshot
         {
             Host = t.ComputerName,
-            TakenAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+            TakenAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
             SysMainStatus = sys == null ? "" : NativeTarget.Str(sys, "State"),
             SysMainStartType = startMode == "Auto" ? "Automatic" : startMode,
             PowerPlanName = planName,
@@ -127,7 +127,7 @@ public class SnapshotStore
     public void Save(SystemSnapshot snap)
     {
         Directory.CreateDirectory(_dir);
-        var file = $"{Sanitize(snap.Host)}_{DateTime.Now:yyyyMMdd-HHmmss}_{snap.Label}.json";
+        var file = $"{Sanitize(snap.Host)}_{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}_{snap.Label}.json";
         File.WriteAllText(Path.Combine(_dir, file), JsonSerializer.Serialize(snap, new JsonSerializerOptions { WriteIndented = true }));
     }
 

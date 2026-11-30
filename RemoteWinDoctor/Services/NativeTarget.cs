@@ -63,6 +63,14 @@ public sealed class NativeTarget : IDisposable
         {
             try { return new System.Security.Principal.SecurityIdentifier(sid).Translate(typeof(System.Security.Principal.NTAccount)).Value; } catch { }
         }
+        // Remote: Win32_SID often returns nothing; the profile folder name ("C:\Users\name") is a reliable stand-in
+        var profile = GetString($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}", "ProfileImagePath");
+        if (!string.IsNullOrEmpty(profile))
+        {
+            var leaf = profile.TrimEnd('\\');
+            leaf = leaf[(leaf.LastIndexOf('\\') + 1)..];
+            if (leaf.Length > 0) return leaf;
+        }
         return sid;
     }
 
