@@ -39,6 +39,57 @@ public static class IssueFixes
         _ => null
     };
 
+    /// <summary>
+    /// Native (no PowerShell) version of the fixes. Returns RWD| lines like the scripts do,
+    /// or null when this fix can't run natively for this target (caller falls back to the script).
+    /// </summary>
+    public static string? RunFixNative(string id, NativeTarget t)
+    {
+        switch (id)
+        {
+            case "fast-startup":
+            {
+                const string key = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+                t.SetDword(key, "HiberbootEnabled", 0);
+                return t.GetDword(key, "HiberbootEnabled") == 0
+                    ? "RWD|ok|Fast Startup turned off|Takes effect from the next shutdown."
+                    : "RWD|fail|Could not turn off Fast Startup|The setting did not change; administrator rights are required.";
+            }
+            case "c-space":
+            {
+                double Free() => Math.Round(t.Query("SELECT FreeSpace FROM Win32_LogicalDisk WHERE DeviceID = 'C:'").Select(d => NativeTarget.Num(d, "FreeSpace")).FirstOrDefault() / (1024.0 * 1024 * 1024), 2);
+                var before = Free();
+                t.ClearDirectory(@"C:\Windows\Temp");
+                t.ClearDirectory(t.UserTempPath());
+                t.StopService("wuauserv"); t.StopService("bits");
+                t.ClearDirectory(@"C:\Windows\SoftwareDistribution\Download");
+                t.StartService("bits"); t.StartService("wuauserv");
+                t.ClearDirectory(@"C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache");
+                var after = Free();
+                var freed = Math.Round(after - before, 2);
+                return freed > 0
+                    ? $"RWD|ok|Freed {freed} GB on C:|{Math.Round(after, 1)} GB is free now. Files in use were skipped."
+                    : $"RWD|warn|No significant space freed|{Math.Round(after, 1)} GB free. The space is used by your own files or programs; check Largest files in the Health Toolbox.";
+            }
+            case "devices" when t.IsLocal:
+            {
+                try
+                {
+                    using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("pnputil.exe", "/scan-devices") { CreateNoWindow = true, UseShellExecute = false });
+                    p?.WaitForExit(60000);
+                }
+                catch { return null; }
+                Thread.Sleep(5000);
+                var left = t.Query("SELECT Name FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22 AND ConfigManagerErrorCode <> 45");
+                return left.Count == 0
+                    ? "RWD|ok|All devices are working now|Windows found drivers for every device after the rescan."
+                    : $"RWD|warn|{left.Count} device(s) still have problems|{string.Join("; ", left.Take(5).Select(d => NativeTarget.Str(d, "Name")))}";
+            }
+            default:
+                return null;
+        }
+    }
+
     public static string? GetFixScript(string id) => id switch
     {
         "fast-startup" => @"

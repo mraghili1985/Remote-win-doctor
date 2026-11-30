@@ -360,10 +360,21 @@ public partial class MainWindow : Window
         SetBusy(true, $"{IssueFixes.FixLabel(issue.Id)}...");
         try
         {
-            var res = await _executor.ExecuteAsync(TxtIp.Text.Trim(), TxtUser.Text.Trim(), TxtPass.Password, script, timeoutSeconds: 180);
-            LogTerminal(res.Output);
-            var step = OfficeNetworkWizard.ParseSteps(res.Output).FirstOrDefault()
-                ?? new WizardStep("fail", "The fix did not run", res.Error.Trim());
+            string? fixOutput = null, fixError = "";
+            try
+            {
+                var (fip, fuser, fpass) = (TxtIp.Text.Trim(), TxtUser.Text.Trim(), TxtPass.Password);
+                fixOutput = await Task.Run(() => { using var t = new NativeTarget(fip, fuser, fpass); return IssueFixes.RunFixNative(issue.Id, t); });
+            }
+            catch (Exception nativeEx) { LogTerminal($"Native fix failed ({nativeEx.Message}); falling back to PowerShell..."); }
+            if (fixOutput == null)
+            {
+                var res = await _executor.ExecuteAsync(TxtIp.Text.Trim(), TxtUser.Text.Trim(), TxtPass.Password, script, timeoutSeconds: 180);
+                fixOutput = res.Output; fixError = res.Error;
+            }
+            LogTerminal(fixOutput);
+            var step = OfficeNetworkWizard.ParseSteps(fixOutput).FirstOrDefault()
+                ?? new WizardStep("fail", "The fix did not run", (fixError ?? "").Trim());
             var brushKey = step.Status switch { "ok" => "SuccessBrush", "warn" => "WarningBrush", _ => "DangerBrush" };
             result.Text = string.IsNullOrWhiteSpace(step.Detail) ? step.Title : $"{step.Title}. {step.Detail}";
             result.Foreground = (Brush)FindResource(brushKey);
@@ -762,17 +773,16 @@ public partial class MainWindow : Window
 
         try
         {
-            var script = RemoteSetupHelper.GetSourceReadinessScript();
-            var res = await _executor.ExecuteAsync("127.0.0.1", Environment.UserName, "", script, timeoutSeconds: 30);
-            LogTerminal(res.Output);
+            var (ok, setupLog) = await Task.Run(RemoteSetupHelper.RunSourceSetupNative);
+            LogTerminal(setupLog);
 
-            if (res.Success)
+            if (ok)
             {
                 MessageBox.Show("This PC is ready to connect to other PCs on the network.", "Setup complete", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             else
             {
-                MessageBox.Show($"Setup failed. Make sure RemoteWinDoctor is running as administrator.\n\n{res.Error}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show($"Setup failed. Make sure RemoteWinDoctor is running as administrator.\n\n{setupLog}", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
         catch (Exception ex)
@@ -934,15 +944,25 @@ public partial class MainWindow : Window
 
         try
         {
-            var script = DiagnosticEngine.GetDeepDiagnosticScript();
-            var result = await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 90);
-
-            if (!result.Success && string.IsNullOrWhiteSpace(result.Output))
+            string json;
+            try
             {
-                throw new Exception(result.Error);
+                // Native CIM/WMI collector: no powershell.exe, no temp script.
+                var data = await CimDiagnosticCollector.CollectAsync(ip, user, pass);
+                json = JsonSerializer.Serialize(data);
             }
-
-            var json = result.Output.Trim();
+            catch (Exception cimEx)
+            {
+                // CIM unreachable (e.g. only WinRM/PowerShell remoting allowed): fall back to the script path.
+                LogTerminal($"CIM collector failed ({cimEx.Message}); falling back to PowerShell...");
+                var script = DiagnosticEngine.GetDeepDiagnosticScript();
+                var result = await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 90);
+                if (!result.Success && string.IsNullOrWhiteSpace(result.Output))
+                {
+                    throw new Exception(result.Error);
+                }
+                json = result.Output.Trim();
+            }
             var startIndex = json.IndexOf('{');
             var endIndex = json.LastIndexOf('}');
             if (startIndex >= 0 && endIndex > startIndex)
@@ -1052,8 +1072,17 @@ public partial class MainWindow : Window
 
                     // Per-disk SMART runs as its own script so a slow or failing disk query can't sink the main scan
                     SetBusy(true, "Reading disk health (SMART)...");
-                    var storage = await _executor.ExecuteAsync(ip, user, pass, StorageHealthHelper.GetStorageScript(), timeoutSeconds: 90);
-                    var disks = StorageHealthHelper.Parse(storage.Output);
+                    List<StorageDisk>? disks = null;
+                    if (IsLocalTarget(ip))
+                    {
+                        try { disks = await Task.Run(() => { using var t = new NativeTarget(ip, user, pass); return StorageHealthNative.Collect(t); }); }
+                        catch (Exception storageEx) { LogTerminal($"Native disk reader failed ({storageEx.Message}); falling back to PowerShell..."); }
+                    }
+                    if (disks == null) // remote targets: the IOCTL must run on the machine that owns the disk
+                    {
+                        var storage = await _executor.ExecuteAsync(ip, user, pass, StorageHealthHelper.GetStorageScript(), timeoutSeconds: 90);
+                        disks = StorageHealthHelper.Parse(storage.Output);
+                    }
                     RenderStorage(disks);
                     if (disks != null)
                     {
@@ -1087,12 +1116,24 @@ public partial class MainWindow : Window
 
     private async Task<SystemSnapshot?> TakeSnapshotAsync(string ip, string user, string pass, string label)
     {
-        var res = await _executor.ExecuteAsync(ip, user, pass, SnapshotHelper.GetSnapshotScript(), timeoutSeconds: 120);
-        var snap = SnapshotHelper.Parse(res.Output);
+        SystemSnapshot? snap = null;
+        try
+        {
+            snap = await Task.Run(() => { using var t = new NativeTarget(ip, user, pass); return SnapshotHelper.TakeNative(t); });
+        }
+        catch (Exception nativeEx)
+        {
+            LogTerminal($"Native snapshot failed ({nativeEx.Message}); falling back to PowerShell...");
+        }
         if (snap == null)
         {
-            LogTerminal($"[ERR] Snapshot failed: {res.Error}");
-            return null;
+            var res = await _executor.ExecuteAsync(ip, user, pass, SnapshotHelper.GetSnapshotScript(), timeoutSeconds: 120);
+            snap = SnapshotHelper.Parse(res.Output);
+            if (snap == null)
+            {
+                LogTerminal($"[ERR] Snapshot failed: {res.Error}");
+                return null;
+            }
         }
         snap.Label = label;
         _snapshots.Save(snap);
@@ -1137,12 +1178,23 @@ public partial class MainWindow : Window
             SetBusy(true, "Optimizing...", blockView: false);
             progress.Start(1);
             if (_live != null) { _optStartIndex = _liveCounter; _optEndIndex = null; }
-            var res = await _executor.ExecuteAsync(ip, user, pass, DiagnosticEngine.GetOptimizationScript(), timeoutSeconds: 180,
-                line =>
-                {
-                    var m = System.Text.RegularExpressions.Regex.Match(line, @"^STEP (\d+):");
-                    if (m.Success) Dispatcher.BeginInvoke(() => progress.Start(int.Parse(m.Groups[1].Value)));
-                });
+            Action<string> onOptLine = line =>
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(line, @"^STEP (\d+):");
+                if (m.Success) Dispatcher.BeginInvoke(() => progress.Start(int.Parse(m.Groups[1].Value)));
+            };
+            ExecutionResult res;
+            try
+            {
+                // Native CIM/registry/service implementation: no powershell.exe.
+                var output = await Task.Run(() => { using var nt = new NativeTarget(ip, user, pass); return OptimizerNative.Run(nt, onOptLine); });
+                res = new ExecutionResult { Success = true, Output = output };
+            }
+            catch (Exception nativeEx)
+            {
+                LogTerminal($"Native optimizer failed ({nativeEx.Message}); falling back to PowerShell...");
+                res = await _executor.ExecuteAsync(ip, user, pass, DiagnosticEngine.GetOptimizationScript(), timeoutSeconds: 180, onOptLine);
+            }
             LogTerminal(res.Output);
             if (!res.Success && string.IsNullOrWhiteSpace(res.Output))
             {
@@ -1692,9 +1744,16 @@ public partial class MainWindow : Window
 
         try
         {
-            var script = LocalOfficeToolkit.GetLanActionScript(actionType, folder, share, "");
-            var res = await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 120);
-            LogTerminal(res.Output);
+            string? nativeOut = null;
+            try { nativeOut = await Task.Run(() => { using var nt = new NativeTarget(ip, user, pass); return OfficeActionsNative.Run(actionType, folder, share, nt); }); }
+            catch (Exception nativeEx) { LogTerminal($"Native action failed ({nativeEx.Message}); falling back to PowerShell..."); }
+            if (nativeOut != null) LogTerminal(nativeOut);
+            else
+            {
+                var script = LocalOfficeToolkit.GetLanActionScript(actionType, folder, share, "");
+                var res = await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 120);
+                LogTerminal(res.Output);
+            }
             MessageBox.Show($"{actionName} applied.", "Office network", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (Exception ex)
@@ -2022,7 +2081,7 @@ public partial class MainWindow : Window
 
     #region System Health Toolbox
 
-    private async void RunToolboxTool(string script, string toolName, Func<string, string>? format = null)
+    private async void RunToolboxTool(string script, string toolName, Func<string, string>? format = null, Func<NativeTarget, string?>? native = null)
     {
         var ip = TxtIp.Text.Trim();
         var user = TxtUser.Text.Trim();
@@ -2044,8 +2103,21 @@ public partial class MainWindow : Window
 
         try
         {
-            var res = await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 60);
-            LogToolbox(res.Success ? (format != null ? format(res.Output) : res.Output.Trim()) : $"[ERROR] {res.Error}");
+            string? nativeText = null;
+            if (native != null)
+            {
+                try { nativeText = await Task.Run(() => { using var nt = new NativeTarget(ip, user, pass); return native(nt); }); }
+                catch (Exception nativeEx) { LogToolbox($"Native tool failed ({nativeEx.Message}); falling back to PowerShell..."); }
+            }
+            if (nativeText != null)
+            {
+                LogToolbox(nativeText.Trim());
+            }
+            else
+            {
+                var res = await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 60);
+                LogToolbox(res.Success ? (format != null ? format(res.Output) : res.Output.Trim()) : $"[ERROR] {res.Error}");
+            }
         }
         catch (Exception ex)
         {
@@ -2063,15 +2135,16 @@ public partial class MainWindow : Window
         TxtToolboxOutput.ScrollToEnd();
     }
 
-    private void BtnToolResourceSnapshot_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetResourceSnapshotScript(), "Resource snapshot");
+    private void BtnToolResourceSnapshot_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetResourceSnapshotScript(), "Resource snapshot", null, ToolboxNative.ResourceSnapshot);
     private void BtnToolDiskHealth_Click(object sender, RoutedEventArgs e) => RunToolboxTool(StorageHealthHelper.GetStorageScript(), "Disk health (SMART)",
-        output => StorageHealthHelper.Parse(output) is { } disks ? StorageHealthHelper.ToText(disks) : output.Trim());
-    private void BtnToolBattery_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetBatteryHealthScript(), "Battery health");
-    private void BtnToolMemTest_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetScheduleMemoryTestScript(), "Schedule RAM test");
-    private void BtnToolRecentErrors_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetRecentErrorsScript(), "Recent Windows errors");
-    private void BtnToolLargestFiles_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetLargestFilesScript(), "Largest files on C:");
-    private void BtnToolExportDrivers_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetExportDriversScript(), "Driver backup");
-    private void BtnToolDuplicateFiles_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetDuplicateFilesScript(), "Duplicate file scan");
+        output => StorageHealthHelper.Parse(output) is { } disks ? StorageHealthHelper.ToText(disks) : output.Trim(),
+        nt => nt.IsLocal ? StorageHealthHelper.ToText(StorageHealthNative.Collect(nt)) : null);
+    private void BtnToolBattery_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetBatteryHealthScript(), "Battery health", null, ToolboxNative.Battery);
+    private void BtnToolMemTest_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetScheduleMemoryTestScript(), "Schedule RAM test", null, ToolboxNative.MemoryTest);
+    private void BtnToolRecentErrors_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetRecentErrorsScript(), "Recent Windows errors", null, ToolboxNative.RecentErrors);
+    private void BtnToolLargestFiles_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetLargestFilesScript(), "Largest files on C:", null, ToolboxNative.LargestFiles);
+    private void BtnToolExportDrivers_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetExportDriversScript(), "Driver backup", null, ToolboxNative.ExportDrivers);
+    private void BtnToolDuplicateFiles_Click(object sender, RoutedEventArgs e) => RunToolboxTool(ToolboxHelper.GetDuplicateFilesScript(), "Duplicate file scan", null, ToolboxNative.DuplicateFiles);
 
     private void BtnToolStartupManager_Click(object sender, RoutedEventArgs e)
     {
@@ -2087,7 +2160,9 @@ public partial class MainWindow : Window
         }
 
         var label = isLocal ? $"This PC ({Environment.MachineName})" : ip;
-        new StartupManagerWindow(label, script => _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 60)) { Owner = this }.ShowDialog();
+        new StartupManagerWindow(label, script => _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: 60),
+            () => Task.Run(() => { using var nt = new NativeTarget(ip, user, pass); return ToolboxNative.StartupEntries(nt); }),
+            (entry, enable) => Task.Run(() => { using var nt = new NativeTarget(ip, user, pass); return ToolboxNative.SetStartupEntry(nt, entry.ApprovedKey, entry.ValueName, enable); })) { Owner = this }.ShowDialog();
     }
 
     private void BtnToolRepairs_Click(object sender, RoutedEventArgs e)
@@ -2104,7 +2179,25 @@ public partial class MainWindow : Window
         }
 
         var label = isLocal ? $"This PC ({Environment.MachineName})" : ip;
-        new WindowsRepairsWindow(label, isLocal, (script, timeout) => _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: timeout)) { Owner = this }.ShowDialog();
+        new WindowsRepairsWindow(label, isLocal, async (op, script, timeout) =>
+        {
+            try
+            {
+                // Native registry/WMI implementation first: no powershell.exe.
+                var output = await Task.Run(() =>
+                {
+                    using var nt = new NativeTarget(ip, user, pass);
+                    var repair = new WindowsRepairNative(nt);
+                    return op == "scan" ? repair.Scan() : repair.Fix(op);
+                });
+                return new ExecutionResult { Success = true, Output = output };
+            }
+            catch (Exception nativeEx)
+            {
+                LogTerminal($"Native repair engine failed ({nativeEx.Message}); falling back to PowerShell...");
+                return await _executor.ExecuteAsync(ip, user, pass, script, timeoutSeconds: timeout);
+            }
+        }) { Owner = this }.ShowDialog();
     }
 
     private void BtnToolClearOutput_Click(object sender, RoutedEventArgs e)
@@ -2156,7 +2249,7 @@ public partial class MainWindow : Window
 
     private const int SparkWindow = 90;          // ~3 minutes at ~2s per sample
     private const int AverageWindow = 30;        // samples averaged on each side of an optimization
-    private PowerShellStream? _live;
+    private IDisposable? _live;
     private string? _liveIp;
     private string? _liveLastError;
     private readonly List<(long Index, LiveSample Sample)> _liveSamples = new();
@@ -2183,7 +2276,7 @@ public partial class MainWindow : Window
         {
             BtnLiveMonitor.IsEnabled = false;
             TxtLiveInfo.Text = "Connecting...";
-            _live = await _executor.StartStreamAsync(ip, TxtUser.Text.Trim(), TxtPass.Password, LiveMonitorHelper.GetSamplingScript(),
+            _live = LiveMonitorHelper.StartNative(ip, TxtUser.Text.Trim(), TxtPass.Password,
                 line => Dispatcher.BeginInvoke(() => OnLiveLine(line)),
                 err => Dispatcher.BeginInvoke(() => _liveLastError = err),
                 () => Dispatcher.BeginInvoke(OnLiveExited));

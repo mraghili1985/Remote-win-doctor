@@ -59,6 +59,41 @@ $tempMB = (Get-SizeMB 'C:\Windows\Temp') + (Get-SizeMB $env:TEMP)
 ";
     }
 
+    /// <summary>Same measurements as the script, through CIM / registry / admin share (no PowerShell).</summary>
+    public static SystemSnapshot TakeNative(NativeTarget t)
+    {
+        const string powerKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+        var sys = t.Service("SysMain");
+        var startMode = sys == null ? "" : NativeTarget.Str(sys, "StartMode");
+        var guid = (t.GetString(@"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme") ?? "").ToLowerInvariant();
+        var planName = guid switch
+        {
+            "381b4222-f694-41f0-9685-ff5bb260df2e" => "Balanced",
+            "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" => "High performance",
+            "a1841308-3541-4fab-bc81-f71556f20b4a" => "Power saver",
+            "e9a42b02-d5df-448d-aa00-03f14749eb61" => "Ultimate Performance",
+            _ => guid
+        };
+        var cDisk = t.Query("SELECT FreeSpace FROM Win32_LogicalDisk WHERE DeviceID = 'C:'").FirstOrDefault();
+        bool pending = t.SubKeys(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing").Contains("RebootPending")
+                    || t.SubKeys(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update").Contains("RebootRequired");
+        return new SystemSnapshot
+        {
+            Host = t.ComputerName,
+            TakenAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+            SysMainStatus = sys == null ? "" : NativeTarget.Str(sys, "State"),
+            SysMainStartType = startMode == "Auto" ? "Automatic" : startMode,
+            PowerPlanName = planName,
+            PowerPlanIsHighPerf = guid is "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" or "e9a42b02-d5df-448d-aa00-03f14749eb61",
+            FastStartup = t.GetDword(powerKey, "HiberbootEnabled") == 1,
+            UpdateCacheMB = t.DirSizeMB(@"C:\Windows\SoftwareDistribution\Download"),
+            TempMB = Math.Round(t.DirSizeMB(@"C:\Windows\Temp") + t.DirSizeMB(t.UserTempPath()), 1),
+            CFreeGB = cDisk == null ? 0 : Math.Round(NativeTarget.Num(cDisk, "FreeSpace") / (1024.0 * 1024 * 1024), 1),
+            PendingReboot = pending,
+            StartupCount = t.Query("SELECT Name FROM Win32_StartupCommand").Count
+        };
+    }
+
     public static SystemSnapshot? Parse(string output)
     {
         var start = output.IndexOf('{');

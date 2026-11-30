@@ -83,6 +83,22 @@ app.MapPost("/api/diagnose", async (ActionRequest req, PowerShellExecutor execut
     return Results.Json(new { success = result.Success, raw = result.Output, error = result.Error });
 });
 
+// 3b. Same diagnostics via CIM/WMI instead of powershell.exe (same JSON shape under "data")
+app.MapPost("/api/diagnose-cim", async (ActionRequest req) =>
+{
+    try
+    {
+        var data = await CimDiagnosticCollector.CollectAsync(req.Ip, req.Username, req.Password);
+        // Serialize with default (PascalCase) names, like the PowerShell path, so app.js sees identical keys.
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(data));
+        return Results.Json(new { success = true, data = doc.RootElement.Clone() });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { success = false, error = ex.Message }, statusCode: 500);
+    }
+});
+
 // 4. Optimization Engine
 app.MapPost("/api/optimize", async (ActionRequest req, PowerShellExecutor executor) =>
 {
