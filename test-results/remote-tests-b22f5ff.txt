@@ -1,0 +1,92 @@
+Remote Test Raw Output Summary (Sanitized, clean target)
+Commit: b22f5ff
+Target baseline: clean (WinRM never configured previously)
+Host: Windows 11 Pro Build 26300 (locale fa-IR, TZ UTC)
+Target: Windows 10 Pro 10.0.19044 Build 19044, Acer TravelMate 5760G (192.168.1.xxx, physical)
+
+=== PRE-SETUP BASELINE (Target CMD, before .bat) ===
+sc query WinRM -> STATE: 1 STOPPED (WIN32_EXIT_CODE: 1077)
+winrm enumerate winrm/config/listener -> WSManFault -2144108526 0x80338012
+netsh advfirewall firewall show rule name=all | findstr /i "5985 WinRM" -> LocalPort: 5985 (x2 default disabled rules)
+reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v LocalAccountTokenFilterPolicy -> ERROR: unable to find key/value
+
+=== PRE-SETUP BASELINE (Host probes) ===
+Ping: TimedOut (False); Ports 5985/5986/445/135/3389/22: all False
+Test-WSMan -> WSManFault Code="2150859046"
+sc \\192.168.1.xxx query WinRM -> OpenSCManager FAILED 1722
+reg query \\192.168.1.xxx\... -> ERROR: The network path was not found
+
+=== TEST 0 (after initial .bat, before manual fixes) ===
+Port 5985: True; Test-WSMan: OK (Stack 3.0)
+Port 445 (C$): False; net use C$ -> System error 67
+CIM (administrator & <USER>): Access is denied (0x80070005)
+Target checks revealed:
+- net user administrator -> Account active: No (until manually enabled & password set)
+- <USER> -> Account active: Yes, Administrators, no LocalAccountTokenFilterPolicy
+- Get-NetConnectionProfile -> Wi-Fi: Public
+- ForceGuest -> 0x0; LanmanServer -> RUNNING; net share -> C$, F$, IPC$, ADMIN$
+- 4df61d0 /api/diagnose-cim error -> HTTP 500: "Cannot read the remote PC over WinRM/CIM (Access is denied.). Check that RemoteSetupTarget.bat was run on the target, TCP 5985 is reachable and the credentials are right."
+
+Manual steps applied on target to finish Test 0:
+1. Set Wi-Fi profile to Private
+2. Enabled built-in administrator + set password; set LocalAccountTokenFilterPolicy = 1
+3. Enabled FPS-SMB-In-TCP (File and Printer Sharing SMB-In, TCP 445)
+Afterwards: Port 5985=True, Port 445=True, CIM OK (both administrator & <USER>), C$ OK.
+
+=== TEST 1 & 2: Web API POST /api/diagnose-cim (2.25s) ===
+Collector: cim
+System: Acer TravelMate 5760G, BIOS V1.18, Windows 10 Pro Build 19044
+LastBoot: 2025-08-27 06:19 (InvariantCulture OK)
+Processor: Intel(R) Core(TM) i5-2450M CPU @ 2.50GHz (2C/4T)
+Memory: 4 GB Installed (2x 2GB DDR3-1333, Dual/Multi-Channel)
+Storage: Dahua C800 2.5 inch SATA 256GB SSD (Healthy, SATA SSD, C: 57.3% free)
+Graphics: NVIDIA GeForce GT 520M (1 GB VRAM, HasNvidiaCuda=true) + Intel HD Graphics 3000
+Health.Score: 75 (ram-low, 2 devices with error 28: EgisTec_ES603 & PCI Device, fast-startup)
+OptimizationState: Balanced, FastStartupEnabled=true, SysMain=Running, wuauserv=Running
+RecentErrors: [] (0 errors in last 24h System log; matches PS /api/diagnose in 9.20s)
+
+=== TEST 3: SnapshotHelper.TakeNative (1.34s) ===
+Host: <TARGET-HOST> | SysMain: Running/Automatic | PowerPlan: Balanced (IsHighPerf=false)
+FastStartup: true | UpdateCacheMB: 979.1 | TempMB: 134.7 | CFreeGB: 57 | PendingReboot: true | StartupCount: 9
+
+=== TEST 4: LiveMonitorHelper.StartNative (7.34s, 3 samples, CleanExit=True, Errors=0) ===
+{"cpu":3,"ram":57.3,"disk":1,"top":[{"n":"WmiPrvSE","c":1}]}
+{"cpu":2,"ram":57.3,"disk":4,"top":[]}
+{"cpu":0,"ram":57.2,"disk":1,"top":[{"n":"WmiPrvSE","c":1}]}
+
+=== TEST 5: WindowsRepairNative.Scan (3.13s) ===
+RWC|assoc|ok|0|Program and shortcut associations|.exe, .lnk, .bat, .cmd, .com and .msi open the Windows way.
+RWC|iconcache|info|1|Icon cache|16 cache files, 9.2 MB. Rebuild it when icons look wrong or blank, or after fixing associations.
+RWC|policies|ok|0|Blocked system tools|Task Manager, Registry Editor, Command Prompt, Run and Folder Options are not blocked.
+RWC|ifeo|ok|0|Hijacked programs|No program is redirected to another one when it starts.
+RWC|proxy|ok|0|Proxy settings|No proxy is set; connections go out directly.
+RWC|cdfilters|ok|0|CD/DVD drive|Working.
+RWC|wu|ok|0|Windows Update services|Update, BITS, Cryptographic and Orchestrator services can start.
+RWC|defender|info|1|Malware scan (Defender)|Definitions 0 day(s) old, last quick scan 0 day(s) ago
+
+=== TEST 6A: ToolboxNative.ResourceSnapshot (1.35s) ===
+CPU Load: 1%
+RAM Used: 56.8% (2.2 GB of 3.9 GB)
+Disk C: Used: 42.7% (42.5 GB of 99.5 GB, 57 GB free)
+Disk F: Used: 0.1% (0.1 GB of 138.5 GB, 138.4 GB free)
+
+=== TEST 6B: ToolboxNative.Battery (0.16s) ===
+Battery: AS01D31 | Charge Remaining: 100%
+Designed Capacity: 47520 mWh | Current Full Charge: 9277 mWh
+Battery Health: 19.5% (Wear: 80.5%)
+[WARNING] Battery has significant wear - consider replacement.
+
+=== TEST 6C: ToolboxNative.RecentErrors (1.09s) ===
+Last 10 System log Errors/Critical events: (none in 14d window)
+Last 5 Application log Errors: [2026-12-01 06:45:05Z] Application Error: Faulting application name: winsat.exe
+
+=== TEST 6D: ToolboxNative.LargestFiles (0.91s) ===
+Top 20 largest files returned in 0.91s (C:\hiberfil.sys 1579 MB, C:\pagefile.sys 1408 MB, $WinREAgent WIMs, C:\Users\<USER>\Downloads\...)
+Note: "(Remote scan skips ProgramData and per-user AppData folders.)"
+
+=== TEST 7: ToolboxNative.StartupEntries (2.13s, Count=7) ===
+All 7 entries loaded; Scope resolved to "All users" and "<USER>" (via ProfileImagePath fallback).
+
+=== SECTION 4.2 READ-ONLY FALLBACK: StorageHealthHelper (5.25s) ===
+PS Remoting fallback succeeded (with non-fatal stderr warning on Console.OutputEncoding).
+Disk 0: Dahua C800 2.5 inch SATA 256GB SSD | SATA SSD | 238 GB | Windows | Status: Good (ATA) | 6 h | 28 °C | Reallocated: 0
