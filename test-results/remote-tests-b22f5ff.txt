@@ -90,3 +90,23 @@ All 7 entries loaded; Scope resolved to "All users" and "<USER>" (via ProfileIma
 === SECTION 4.2 READ-ONLY FALLBACK: StorageHealthHelper (5.25s) ===
 PS Remoting fallback succeeded (with non-fatal stderr warning on Console.OutputEncoding).
 Disk 0: Dahua C800 2.5 inch SATA 256GB SSD | SATA SSD | 238 GB | Windows | Status: Good (ATA) | 6 h | 28 °C | Reallocated: 0
+
+=== TEST 8: Startup Manager (toggle, Yellow) ===
+Entry: OneDrive | Scope=<USER> | Key=Registry::HKEY_USERS\S-1-5-21-...-1001\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run
+Disable: SetOk=True | Enabled=False | RegByte0=3
+Re-enable: SetOk=True | Enabled=True | RegByte0=2
+
+=== TEST 9: Fix: Fast Startup (Yellow) ===
+Before: FastStartup=True | Health.Score=75
+IssueFixes.RunFixNative("fast-startup"): RWD|ok|Fast Startup turned off|Takes effect from the next shutdown.
+After: FastStartup=False | Health.Score=80 (remaining issues: ram-low, devices)
+
+=== TEST 10: DNS Google -> Automatic (Yellow) ===
+Before (CIM): Adapter=Wi-Fi (Qualcomm Atheros AR5B97) | DHCP=True | DNS=192.168.1.1
+OfficeActionsNative("set-dns-google"): [SUCCESS] Google DNS active!
+After Google (CIM): Adapter=Wi-Fi (Qualcomm Atheros AR5B97) | DHCP=True | DNS=8.8.8.8, 8.8.4.4
+OfficeActionsNative("reset-dns-auto"): [SUCCESS] DNS restored to default router / automatic settings.
+After Auto (CIM + ipconfig /all): Adapter=Wi-Fi (Qualcomm Atheros AR5B97) | DHCP=True | DNS Servers=192.168.1.1
+
+=== TEST 11: Windows Repairs Proxy/WU (Yellow) ===
+SKIPPED: Test 5 scan reported both proxy and wu as "ok" (no problem present).

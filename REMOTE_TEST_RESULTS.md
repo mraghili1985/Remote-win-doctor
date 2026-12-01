@@ -53,16 +53,16 @@
 | 6 | Toolbox (۶A تا ۶D) | **PASS** | `ResourceSnapshot` (`1.35s`)؛ `Battery` (`0.16s`، `AS01D31`، `19.5%` / `Wear: 80.5%`)؛ `RecentErrors` (`1.09s`، یک خطای `winsat.exe` در Application با `Z`)؛ `LargestFiles` (`0.91s`، ۲۰ فایل بزرگ از `C$`) | همه‌ی اصلاحات `f88b32d` (`Math.Round` باتری، پنجره‌ی ۱۴روزه و برچسب UTC در `RecentErrors`، حذف `FileInfo` اضافه و skip پوشه‌های `ProgramData/AppData` در `LargestFiles`) عالی کار کردند |
 | 7 | Startup Manager (لیست) (`ToolboxNative.StartupEntries`) | **PASS** | `2.13s`: ۷ ورودی استارتاپ با Publisher/Desc از `C$` و نام کاربر مقصد `<USER>` در ستون `Scope` | اصلاح `ProfileImagePath` در `f88b32d` نام کاربر را به‌درستی به‌جای SID نمایش داد |
 | 4.2 | سلامت دیسک (SMART) — فقط‌خواندنی | **FALLBACK (PASS)** | `5.25s` از مسیر PowerShell Remoting: `Dahua C800 256GB SSD`, `Status: Good (ATA)`, `Power-on: 6 h`, `28 °C`, `Reallocated: 0` | مطابق انتظار بخش ۴.۲ برای ریموت از مسیر PowerShell اجرا شد |
-| 8 | Startup Manager (toggle) 🟡 | **SKIPPED** | — | در انتظار تایید صریح کاربر (مقصد فیزیکی است) |
-| 9 | Fix: Fast Startup 🟡 | **SKIPPED** | — | در انتظار تایید صریح کاربر (در وضعیت فعلی `FastStartup` روشن است) |
-| 10 | DNS 🟡 | **SKIPPED** | — | در انتظار تایید صریح کاربر |
-| 11 | Windows Repairs: Proxy/WU 🟡 | **SKIPPED** | — | در اسکن #5 این دو مورد `ok` بودند؛ در انتظار تایید کاربر |
+| 8 | Startup Manager (toggle) 🟡 | **PASS** | `OneDrive` (در `HKEY_USERS\<SID>`) غیرفعال شد (`SetOk=True`, `Enabled=False`, `RegByte0=3`) و دوباره فعال شد (`SetOk=True`, `Enabled=True`, `RegByte0=2`) | تغییرات در رجیستری `StartupApproved` مقصد ذخیره و برگردانده شد |
+| 9 | Fix: Fast Startup 🟡 | **PASS** | `IssueFixes.RunFixNative("fast-startup")` خروجی `RWD|ok|Fast Startup turned off|Takes effect from the next shutdown.` داد | اسنپ‌شات بعدی `FastStartup=False` و امتیاز سلامت از `75` به `80` ارتقا یافت |
+| 10 | DNS 🟡 | **PASS** | کارت `Wi-Fi` (`Qualcomm Atheros AR5B97`): `DNS=192.168.1.1` → `set-dns-google` (`8.8.8.8, 8.8.4.4`) → `reset-dns-auto` (`192.168.1.1`) | هم از CIM و هم از `ipconfig /all` روی مقصد تغییر و بازگشت تایید شد (`DHCP=True`) |
+| 11 | Windows Repairs: Proxy/WU 🟡 | **SKIPPED** | — | در اسکن #5 این دو مورد `ok` بودند (مشکلی برای رفع وجود نداشت) |
 | 12 | بهینه‌ساز 🔴 | **SKIPPED** | — | فقط برای VM اسنپ‌شات‌دار با تایید صریح |
 | 13 | Free up space 🔴 | **SKIPPED** | — | فقط برای VM اسنپ‌شات‌دار با تایید صریح |
 
 ### خلاصه‌ی سلامت و خطاهای پیداشده روی ویندوز مقصد
 - **Device Manager (کد ۲۸ — نبود درایور):** `EgisTec_ES603` (سنسور اثر انگشت) و `PCI Device` (`VEN_10EC&DEV_5209` کارت‌خوان Realtek).
-- **وضعیت بهینه‌سازی و سیستم:** رم کل `4 GB` (`3.86 GB` قابل‌استفاده)، `Fast Startup` روشن، `SysMain` در حال اجرا، پلن `Balanced`، `979.1 MB` فایل کش آپدیت و `134.7 MB` فایل موقت، `PendingReboot=True`، آخرین بوت ثبت‌شده `2025-08-27` (`UptimeHours=11071.5`)، باتری `80.5%` فرسوده (`19.5%` سلامت)، و یک خطای اخیر کرش `winsat.exe` در لاگ Application. وضعیت دیسک SSD سالم (`Good`, `28 °C`, ۶ ساعت کارکرد).
+- **وضعیت بهینه‌سازی و سیستم:** رم کل `4 GB` (`3.86 GB` قابل‌استفاده)، `Fast Startup` در ابتدا روشن بود و در تست #۹ خاموش شد (امتیاز سلامت `75` → `80`)، `SysMain` در حال اجرا، پلن `Balanced`، `979.1 MB` فایل کش آپدیت و `134.7 MB` فایل موقت، `PendingReboot=True`، آخرین بوت ثبت‌شده `2025-08-27` (`UptimeHours=11071.5`)، باتری `80.5%` فرسوده (`19.5%` سلامت)، و یک خطای اخیر کرش `winsat.exe` در لاگ Application. وضعیت دیسک SSD سالم (`Good`, `28 °C`, ۶ ساعت کارکرد).
 
 خروجی‌های پاک‌سازی‌شده (بدون رمز، نام کاربری حساس یا IP کامل) در [test-results/remote-tests-b22f5ff.txt](test-results/remote-tests-b22f5ff.txt) ذخیره شده‌اند.
 
