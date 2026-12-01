@@ -35,6 +35,34 @@
 - یک ماشین مجازی (Hyper-V / VMware / VirtualBox) یا یک PC دیگر در همان شبکه، با ویندوز ۱۰/۱۱/سرور.
 - یک حساب **ادمین** روی آن ماشین با رمز.
 
+## ۲.۱ وضعیت پایه‌ی مقصد: «تمیز» یا «از قبل راه‌اندازی‌شده»
+
+اگر روی مقصد قبلاً روش قدیمی راه‌اندازی WinRM (اسکریپت PowerShell / `winrm quickconfig`) اجرا شده، Listener، قانون فایروال، `TrustedHosts` و غیره از قبل هست و **مسیر راه‌اندازیِ جدید (`RemoteSetupTarget.bat`) و ایرادهای یک PC دست‌نخورده تست نمی‌شوند**. نتیجه‌ی چنین تستی خوش‌بینانه است.
+
+قواعد:
+
+- **قبل از هر چیز** در `REMOTE_TEST_RESULTS.md` بنویسید مقصد کدام حالت بود: `clean` (هرگز راه‌اندازی نشده، بهتر از همه: VM اسنپ‌شات‌دار) یا `pre-configured` (و با چه روشی قبلاً راه‌اندازی شده).
+- خروجی این دستورها را روی مقصد ثبت کنید (قبل از اجرای `.bat`):
+
+```bash
+sc query WinRM
+winrm enumerate winrm/config/listener
+netsh advfirewall firewall show rule name=all | findstr /i "5985 WinRM"
+reg query HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v LocalAccountTokenFilterPolicy
+```
+
+- اگر مقصد `pre-configured` است، پیش از **تست ۰** این‌ها را برگردانید (روی VM بهتر است به‌جای دستی، به اسنپ‌شات تمیز برگردید):
+
+```bash
+winrm delete winrm/config/Listener?Address=*+Transport=HTTP
+netsh advfirewall firewall delete rule name="RemoteWinDoctor WinRM"
+sc config WinRM start= demand
+net stop WinRM
+```
+
+- **تست ۰ (🟡، پیش‌نیاز بقیه):** روی مقصد تمیز فقط `RemoteSetupTarget.bat` را اجرا کنید (نه چیز دیگر) و ثبت کنید: هر ۳ مرحله `[OK]` شد؟ بعد از آن `Test-NetConnection <IP> -Port 5985` موفق است؟ و تست ۱ (تشخیص عمیق) بدون هیچ دست‌کاری دیگری جواب می‌دهد؟ هر مرحله‌ای که دستی لازم شد (TrustedHosts، `C$`، `LocalAccountTokenFilterPolicy`) را **جداگانه به‌عنوان یافته** بنویسید، چون یعنی `.bat` یا راهنما ناقص است.
+- یک‌بار هم از برنامه‌ی میزبان، *Set up this PC* (TrustedHosts) را روی میزبانِ تمیز امتحان کنید، نه فقط وقتی `TrustedHosts` از قبل `*` است.
+
 ## ۳. آماده‌سازی ماشین مقصد (یک‌بار، به‌عنوان Administrator)
 
 ۱. از برنامه: *Remote Setup → Save target setup script* تا `RemoteSetupTarget.bat` روی Desktop ساخته شود (یا از `RemoteSetupHelper.GetTargetSetupScriptContent()`).
