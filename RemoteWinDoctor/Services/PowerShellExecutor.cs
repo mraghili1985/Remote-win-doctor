@@ -85,7 +85,7 @@ public class PowerShellExecutor
             sb.AppendLine("$cred = New-Object System.Management.Automation.PSCredential($env:RWD_USER, $sec)");
             sb.AppendLine("Remove-Item Env:RWD_PASS, Env:RWD_USER -ErrorAction SilentlyContinue");
             sb.AppendLine($"Invoke-Command -ComputerName '{ip}' -Credential $cred -ScriptBlock {{");
-            sb.AppendLine("    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8");
+            sb.AppendLine("    try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}");
             sb.AppendLine("    $OutputEncoding = [System.Text.Encoding]::UTF8");
             sb.AppendLine(scriptBlock);
             sb.AppendLine("}");

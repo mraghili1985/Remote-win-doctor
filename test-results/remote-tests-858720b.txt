@@ -1,0 +1,68 @@
+Remote Test Raw Output Summary (Sanitized)
+Commit: 858720b
+Host: Windows 11 Pro Build 26300 (locale fa-IR, TZ UTC)
+Target: Windows 11 Pro Build 22000, Dell Inspiron 5570 (192.168.1.xxx, TZ +03:30)
+
+=== TEST 1 & 2: Web API POST /api/diagnose-cim (3.08s) ===
+Collector: cim
+System.Model: Inspiron 5570 | BiosVersion: 1.14.0 | OSBuild: 22000
+System.LastBoot: 1405-09-08 15:14  [BUG: Persian calendar due to missing InvariantCulture in Program.cs]
+Processor: Intel(R) Core(TM) i3-8130U CPU @ 2.20GHz (2C/4T)
+Memory: 16 GB Installed (2x 8GB 2400), Dual/Multi-Channel
+Storage.SystemDisk: KBG40ZNV256G KIOXIA (Healthy, SATA SSD, 45.2% free)
+Health.Score: 100 | Issues: []
+RecentErrors: []  [BUG: WQL TimeGenerated > '14050908...' rejected with 0x8033801a, swallowed by Q()]
+
+=== SECTION 6 COMPARE: Web API POST /api/diagnose (PowerShell, 9.69s) ===
+System.LastBoot: 2026-11-29 18:44
+Health.Score: 85 | Issues: [events: 5 critical system error(s) in the last 24 hours]
+RecentErrors: 5 events (ProviderName=Server, Id=2505, Times: 21:07:19, 21:07:16, 12:55:01, 12:54:57, 12:51:35)
+
+=== TEST 1 & 2: CimDiagnosticCollector.Collect with InvariantCulture (Desktop path, 1.73s) ===
+Collector: cim
+System.LastBoot: 2026-11-29 15:14 (Host UTC)
+Health.Score: 85 | Issues: [events: 5 critical system error(s) in the last 24 hours]
+RecentErrors: 5 events (ProviderName=Server, Id=2505, Times in Host UTC: 17:37:19, 17:37:16, 09:25:01, 09:24:57, 09:21:35)
+
+=== TEST 3: SnapshotHelper.TakeNative (1.86s) ===
+Host: TARGET-PC
+SysMainStatus: Stopped | SysMainStartType: Disabled
+PowerPlanName: High performance | PowerPlanIsHighPerf: true
+FastStartup: false | UpdateCacheMB: 0.1 | TempMB: 173.9 | CFreeGB: 107.4
+PendingReboot: false | StartupCount: 20
+
+=== TEST 4: LiveMonitorHelper.StartNative (7.55s, 3 samples, CleanExit=True, Errors=0) ===
+{"cpu":15,"ram":41.8,"disk":1,"top":[{"n":"Telegram","c":8},{"n":"dwm","c":7},{"n":"ParsianAutoBAK","c":1}]}
+{"cpu":12,"ram":41.8,"disk":1,"top":[{"n":"dwm","c":6},{"n":"Telegram","c":4},{"n":"System","c":1}]}
+{"cpu":12,"ram":41.8,"disk":1,"top":[{"n":"dwm","c":6},{"n":"System","c":3},{"n":"Telegram","c":3}]}
+
+=== TEST 5: WindowsRepairNative.Scan (9.91s) ===
+RWC|assoc|ok|0|Program and shortcut associations|.exe, .lnk, .bat, .cmd, .com and .msi open the Windows way.
+RWC|iconcache|info|1|Icon cache|48 cache files, 17.2 MB. Rebuild it when icons look wrong or blank, or after fixing associations.
+RWC|policies|ok|0|Blocked system tools|Task Manager, Registry Editor, Command Prompt, Run and Folder Options are not blocked.
+RWC|ifeo|ok|0|Hijacked programs|No program is redirected to another one when it starts.
+RWC|proxy|ok|0|Proxy settings|No proxy is set; connections go out directly.
+RWC|cdfilters|ok|0|CD/DVD drive|Working.
+RWC|wu|ok|0|Windows Update services|Update, BITS, Cryptographic and Orchestrator services can start.
+RWC|defender|info|1|Malware scan (Defender)|Definitions 1 day(s) old, last quick scan 1 day(s) ago, 3 threat(s) in history
+
+=== TEST 6A: ToolboxNative.ResourceSnapshot (1.17s) ===
+CPU Load: 17%
+RAM Used: 41.7% (6 GB of 14.2 GB)
+Disk C: Used: 54.8% (130.4 GB of 237.8 GB, 107.4 GB free)
+
+=== TEST 6B: ToolboxNative.Battery (0.11s) ===
+Battery: DELL CYMGM96
+Charge Remaining: 100%
+Designed Capacity: 41998 mWh | Current Full Charge: 1140 mWh
+Battery Health: 2.700000000000003% (Wear: 97.3%)
+[WARNING] Battery has significant wear - consider replacement.
+
+=== TEST 6C: ToolboxNative.RecentErrors (55.80s) ===
+10 System Errors (Server NetBT transport bind errors) + 5 Application Errors (.NET Runtime, Bonjour Service) - all sanitized.
+
+=== TEST 6D: ToolboxNative.LargestFiles ===
+Timed out / canceled after ~9 minutes enumerating \\192.168.1.xxx\C$ over Wi-Fi SMB (CPU time reached ~59s+).
+
+=== TEST 7: ToolboxNative.StartupEntries (15.61s, Count=20) ===
+All 20 entries loaded; All-users entries show Scope="All users" with Publisher/Desc; user entries show Scope="S-1-5-21-..." (SID).

@@ -12,11 +12,11 @@ namespace RemoteWinDoctor.Desktop;
 /// </summary>
 public partial class WindowsRepairsWindow : Window
 {
-    private readonly Func<string, int, Task<ExecutionResult>> _run;
+    private readonly Func<string, string, int, Task<ExecutionResult>> _run;
     private readonly bool _isLocal;
     private bool _busy;
 
-    public WindowsRepairsWindow(string targetLabel, bool isLocal, Func<string, int, Task<ExecutionResult>> run)
+    public WindowsRepairsWindow(string targetLabel, bool isLocal, Func<string, string, int, Task<ExecutionResult>> run)
     {
         InitializeComponent();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20);
@@ -36,7 +36,7 @@ public partial class WindowsRepairsWindow : Window
         TxtFooter.Text = "";
         try
         {
-            var res = await _run(WindowsRepairHelper.GetScanScript(), 120);
+            var res = await _run("scan", WindowsRepairHelper.GetScanScript(), 120);
             var checks = WindowsRepairHelper.ParseScan(res.Output);
             if (checks.Count == 0)
                 throw new Exception(string.IsNullOrWhiteSpace(res.Error) ? "No data returned." : res.Error.Trim());
@@ -122,7 +122,7 @@ public partial class WindowsRepairsWindow : Window
         ResultsCard.Visibility = Visibility.Visible;
         try
         {
-            var res = await _run(WindowsRepairHelper.GetFixScript(check.Id, _isLocal), check.Id == "defender" ? 1200 : 120);
+            var res = await _run(check.Id, WindowsRepairHelper.GetFixScript(check.Id, _isLocal), check.Id == "defender" ? 1200 : 120);
             var steps = OfficeNetworkWizard.ParseSteps(res.Output);
             if (steps.Count == 0)
                 steps.Add(new WizardStep("fail", "No result from the target", string.IsNullOrWhiteSpace(res.Error) ? "" : res.Error.Trim()));

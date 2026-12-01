@@ -2,6 +2,12 @@ using System.Diagnostics;
 using System.Text.Json;
 using RemoteWinDoctor.Services;
 
+// On fa-IR Windows .NET would format dates with the Persian calendar (e.g. WQL date filters become
+// "14050908..." and WMI rejects them). Technical values are always formatted invariantly.
+System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
+System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Register Services
@@ -81,6 +87,22 @@ app.MapPost("/api/diagnose", async (ActionRequest req, PowerShellExecutor execut
     }
 
     return Results.Json(new { success = result.Success, raw = result.Output, error = result.Error });
+});
+
+// 3b. Same diagnostics via CIM/WMI instead of powershell.exe (same JSON shape under "data")
+app.MapPost("/api/diagnose-cim", async (ActionRequest req) =>
+{
+    try
+    {
+        var data = await CimDiagnosticCollector.CollectAsync(req.Ip, req.Username, req.Password);
+        // Serialize with default (PascalCase) names, like the PowerShell path, so app.js sees identical keys.
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(data));
+        return Results.Json(new { success = true, data = doc.RootElement.Clone() });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { success = false, error = ex.Message }, statusCode: 500);
+    }
 });
 
 // 4. Optimization Engine

@@ -14,15 +14,19 @@ namespace RemoteWinDoctor.Desktop;
 public partial class StartupManagerWindow : Window
 {
     private readonly Func<string, Task<ExecutionResult>> _run;
+    private readonly Func<Task<List<StartupEntry>>>? _nativeList;
+    private readonly Func<StartupEntry, bool, Task<bool>>? _nativeSet;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    public StartupManagerWindow(string targetLabel, Func<string, Task<ExecutionResult>> run)
+    public StartupManagerWindow(string targetLabel, Func<string, Task<ExecutionResult>> run, Func<Task<List<StartupEntry>>>? nativeList = null, Func<StartupEntry, bool, Task<bool>>? nativeSet = null)
     {
         InitializeComponent();
         // Never taller/wider than the screen (HD monitors, high scaling)
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width - 20);
         _run = run;
+        _nativeList = nativeList;
+        _nativeSet = nativeSet;
         TxtTarget.Text = targetLabel;
         Loaded += async (_, _) => await LoadAsync();
     }
@@ -36,12 +40,19 @@ public partial class StartupManagerWindow : Window
         TxtFooter.Text = "";
         try
         {
-            var res = await _run(ToolboxHelper.GetStartupEntriesScript());
-            var json = res.Output.Trim();
-            var start = json.IndexOf('[');
-            if (start < 0) throw new Exception(string.IsNullOrWhiteSpace(res.Error) ? "No data returned." : res.Error.Trim());
-
-            var entries = JsonSerializer.Deserialize<List<StartupEntry>>(json[start..], JsonOptions) ?? new();
+            List<StartupEntry>? entries = null;
+            if (_nativeList != null)
+            {
+                try { entries = await _nativeList(); } catch { entries = null; } // fall back to the script below
+            }
+            if (entries == null)
+            {
+                var res = await _run(ToolboxHelper.GetStartupEntriesScript());
+                var json = res.Output.Trim();
+                var start = json.IndexOf('[');
+                if (start < 0) throw new Exception(string.IsNullOrWhiteSpace(res.Error) ? "No data returned." : res.Error.Trim());
+                entries = JsonSerializer.Deserialize<List<StartupEntry>>(json[start..], JsonOptions) ?? new();
+            }
             if (entries.Count == 0)
             {
                 TxtListMessage.Text = "No startup programs found.";
@@ -108,8 +119,16 @@ public partial class StartupManagerWindow : Window
         toggle.IsEnabled = false;
         try
         {
-            var res = await _run(ToolboxHelper.GetSetStartupEntryScript(entry.ApprovedKey, entry.ValueName, enable));
-            if (!res.Output.Contains("OK")) throw new Exception(string.IsNullOrWhiteSpace(res.Error) ? "No confirmation from the target." : res.Error.Trim());
+            bool done = false;
+            if (_nativeSet != null)
+            {
+                try { done = await _nativeSet(entry, enable); } catch { done = false; }
+            }
+            if (!done)
+            {
+                var res = await _run(ToolboxHelper.GetSetStartupEntryScript(entry.ApprovedKey, entry.ValueName, enable));
+                if (!res.Output.Contains("OK")) throw new Exception(string.IsNullOrWhiteSpace(res.Error) ? "No confirmation from the target." : res.Error.Trim());
+            }
             entry.Enabled = enable;
             TxtFooter.Foreground = (Brush)FindResource("TextMutedBrush");
             UpdateFooter(RowsPanel.Children.OfType<Border>().Select(b => (StartupEntry)b.Tag).ToList());
