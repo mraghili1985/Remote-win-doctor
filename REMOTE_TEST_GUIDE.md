@@ -215,3 +215,5 @@ netsh advfirewall firewall set rule group="File and Printer Sharing" new enable=
 ```
 
 پروفایل شبکه‌ی مقصد باید `Private` باشد تا قانون ۴۴۵ فعال شود. بدون این‌ها تشخیص با `Access is denied` و کارهای فایلی با خطای ۶۷ شکست می‌خورند.
+
+> به‌روزرسانی: `RemoteSetupTarget.bat` حالا بعد از ۳ مرحله دو مرحله‌ی **اختیاری با پرسش Y/N** دارد: (A) `LocalAccountTokenFilterPolicy=1` و (B) File and Printer Sharing فقط برای شبکه‌ی Private (پورت ۴۴۵). برای تست مقصد تمیز، فایل را دوباره از برنامه‌ی جدید (`Portable/RemoteWinDoctor.Desktop.exe`) بگیرید و در هر دو پرسش `Y` بزنید. دستورهای دستی بالا دیگر لازم نیستند. اگر شبکه‌ی مقصد Public است، (B) اثری ندارد تا آن را Private کنید.

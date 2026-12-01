@@ -78,6 +78,28 @@ netsh advfirewall firewall delete rule name=""RemoteWinDoctor WinRM"" >nul 2>&1
 netsh advfirewall firewall add rule name=""RemoteWinDoctor WinRM"" dir=in action=allow protocol=TCP localport=5985 profile=any >nul
 
 echo.
+echo [Optional A] Allow a NON-built-in local administrator account to manage this PC remotely?
+echo   Sets LocalAccountTokenFilterPolicy=1. This weakens Windows' remote UAC filtering
+echo   for local accounts. Skip it if you connect with the built-in Administrator
+echo   account or a domain account.
+choice /c YN /n /m ""Apply? [Y/N] ""
+if errorlevel 2 goto skipA
+reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v LocalAccountTokenFilterPolicy /t REG_DWORD /d 1 /f >nul
+echo   [OK] LocalAccountTokenFilterPolicy=1 set. Undo: reg delete HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v LocalAccountTokenFilterPolicy /f
+:skipA
+
+echo.
+echo [Optional B] Allow File and Printer Sharing (TCP 445, the C$ admin share) on PRIVATE networks only?
+echo   Needed for file features (temp cleanup, folder sizes, .reg backups). Has no effect
+echo   while this PC's network is set to Public; set it to Private first.
+choice /c YN /n /m ""Apply? [Y/N] ""
+if errorlevel 2 goto skipB
+netsh advfirewall firewall set rule group=""@FirewallAPI.dll,-28502"" new enable=yes profile=private >nul 2>&1 || netsh advfirewall firewall set rule group=""File and Printer Sharing"" new enable=yes profile=private >nul
+echo   [OK] File and Printer Sharing enabled for Private networks.
+echo   Undo: netsh advfirewall firewall set rule group=""File and Printer Sharing"" new enable=no
+:skipB
+
+echo.
 echo ============================================================
 echo   This machine's local IPv4 address(es):
 echo ============================================================
