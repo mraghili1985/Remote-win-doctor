@@ -202,3 +202,16 @@ git push origin native-api-migration
 ```
 
 ۵. بعد از پوش، در پیام نهایی بنویسید «نتایج پوش شد» به‌همراه هش کامیت، تا نتیجه‌ها بررسی شوند. کد برنامه را خودتان تغییر ندهید؛ فقط نتیجه‌ها و پیشنهادها.
+
+## یافته‌ی تست روی مقصد تمیز (192.168.1.79)
+
+`RemoteSetupTarget.bat` به‌تنهایی روی ویندوز تمیز کافی نیست. دو مورد دستی لازم است (بدون PowerShell):
+
+```bash
+:: 1) حساب ادمین محلیِ غیر از Administrator داخلی (UAC token filtering) — فقط برای تست
+reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System /v LocalAccountTokenFilterPolicy /t REG_DWORD /d 1 /f
+:: 2) سهم C$ (فقط برای کارهای فایلی): قانون File and Printer Sharing برای پورت 445
+netsh advfirewall firewall set rule group="File and Printer Sharing" new enable=yes profile=private
+```
+
+پروفایل شبکه‌ی مقصد باید `Private` باشد تا قانون ۴۴۵ فعال شود. بدون این‌ها تشخیص با `Access is denied` و کارهای فایلی با خطای ۶۷ شکست می‌خورند.
