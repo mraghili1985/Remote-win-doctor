@@ -67,15 +67,25 @@ echo.
 echo [1/3] Starting the WinRM service...
 sc config WinRM start= auto >nul
 net start WinRM >nul 2>&1
+sc query WinRM | find ""RUNNING"" >nul
+if errorlevel 1 (echo   [ERR] WinRM service is not running. Run this file as Administrator.) else (echo   [OK] WinRM service is running.)
 
 echo [2/3] Creating the WinRM listener...
 call winrm quickconfig -quiet >nul 2>&1
 rem quickconfig refuses to run while a network is set to Public; create the listener directly then
 winrm enumerate winrm/config/listener 2>nul | find ""Transport = HTTP"" >nul || call winrm create winrm/config/Listener?Address=*+Transport=HTTP >nul 2>&1
+winrm enumerate winrm/config/listener 2>nul | find ""Transport = HTTP"" >nul
+if errorlevel 1 (echo   [ERR] No WinRM HTTP listener exists.) else (echo   [OK] WinRM HTTP listener exists.)
 
 echo [3/3] Allowing WinRM through the firewall (TCP 5985)...
 netsh advfirewall firewall delete rule name=""RemoteWinDoctor WinRM"" >nul 2>&1
 netsh advfirewall firewall add rule name=""RemoteWinDoctor WinRM"" dir=in action=allow protocol=TCP localport=5985 profile=any >nul
+if errorlevel 1 (echo   [ERR] Could not add the firewall rule for TCP 5985.) else (echo   [OK] TCP 5985 allowed in the firewall.)
+
+reg query ""HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\NetworkList\Profiles"" /s /v Category 2>nul | find ""0x0"" >nul
+if not errorlevel 1 echo   [NOTE] A network on this PC is set to PUBLIC. File sharing (Optional B) will not open for it; set the network to Private in Windows Settings first.
+echo   [NOTE] To connect, use the built-in Administrator account (enable it with: net user administrator /active:yes and give it a password)
+echo          or a local administrator plus Optional A below. A Microsoft-account login will not work.
 
 echo.
 echo [Optional A] Allow a NON-built-in local administrator account to manage this PC remotely?

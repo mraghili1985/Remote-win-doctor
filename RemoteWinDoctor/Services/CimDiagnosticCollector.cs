@@ -29,7 +29,11 @@ public static class CimDiagnosticCollector
         try { s.QueryInstances(Cimv2, "WQL", "SELECT Caption FROM Win32_OperatingSystem").ToList(); }
         catch (Microsoft.Management.Infrastructure.CimException ex)
         {
-            var hint = ex.NativeErrorCode == Microsoft.Management.Infrastructure.NativeErrorCode.AccessDenied
+            bool denied = ex.NativeErrorCode == Microsoft.Management.Infrastructure.NativeErrorCode.AccessDenied
+                || ex.ErrorData?.CimInstanceProperties["error_Code"]?.Value?.ToString() == "5"
+                || ex.Message.Contains("denied", StringComparison.OrdinalIgnoreCase)
+                || (uint)ex.HResult == 0x80070005;
+            var hint = denied
                 ? " Access denied: use a local administrator account; for a non-built-in local admin also set LocalAccountTokenFilterPolicy=1 on the target (see REMOTE_TEST_GUIDE.md)."
                 : " Check that RemoteSetupTarget.bat was run on the target, TCP 5985 is reachable and the credentials are right.";
             throw new InvalidOperationException($"Cannot read the remote PC over WinRM/CIM ({ex.Message.Trim()}).{hint}", ex);
